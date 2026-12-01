@@ -1,5 +1,7 @@
 # Credential Auditor
 
+[Reviewer evidence and scope](docs/detector-coverage.md) · [CI workflow](.github/workflows/ci.yml)
+
 Evidence-driven credential hygiene for Git repositories.
 
 Credential Auditor is an open-source Go CLI focused on a bounded question:
