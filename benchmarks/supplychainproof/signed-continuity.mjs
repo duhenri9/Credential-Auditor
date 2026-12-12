@@ -32,21 +32,24 @@ try {
  const good=envelope(doc,builder.privateKey);
  const base={policy,trust,artifact,receipt,receiptSignature,provenance:good};
  const cases=[];
- function test(name,changes,expected){const r=evaluateSignedFixture({...base,...changes});cases.push({name,...r});if(expected==="NOT_CONSISTENT")assert.notEqual(r.status,"CONSISTENT",name);else assert.equal(r.status,expected,name+": "+JSON.stringify(r));}
+ function test(name,changes,expected,reason,exit){const r=evaluateSignedFixture({...base,...changes});cases.push({name,...r});if(expected==="NOT_CONSISTENT")assert.notEqual(r.status,"CONSISTENT",name);else assert.equal(r.status,expected,name+": "+JSON.stringify(r));if(reason!==undefined)assert.equal(r.reason,reason,name);if(exit!==undefined)assert.equal(r.verifierExit,exit,name);}
  const alterDoc=fn=>{const x=structuredClone(doc);fn(x);return envelope(x,builder.privateKey);};
  const alterReceipt=fn=>{const x=structuredClone(accepted);fn(x);const b=bytes(x);return {receipt:b,receiptSignature:sign("sha256",b,reviewer.privateKey)};};
  test("signed matching release",{},"CONSISTENT");
- test("unsigned",{provenance:bytes(doc)},"NOT_CONSISTENT");
- test("wrong signer",{provenance:envelope(doc,other.privateKey)},"NOT_CONSISTENT");
+ test("unsigned",{provenance:bytes(doc)},"MISMATCH","verifier_rejection",1);
+ test("wrong signer",{provenance:envelope(doc,other.privateKey)},"MISMATCH","verifier_rejection",1);
  const staleDoc=structuredClone(doc);staleDoc.predicate.buildDefinition.resolvedDependencies.at(-1).digest.gitCommit="b".repeat(40);
- const tampered=JSON.parse(good.toString());tampered.payload=bytes(staleDoc).toString("base64");
- test("tampered envelope",{provenance:bytes(tampered)},"NOT_CONSISTENT");
- test("wrong artifact",{artifact:Buffer.from("changed bytes")},"NOT_CONSISTENT");
- test("valid signature stale commit",{provenance:envelope(staleDoc,builder.privateKey)},"MISMATCH");
+ // Change signed metadata that the continuity evaluator does not compare.
+ const metadataDoc=structuredClone(doc);metadataDoc.predicate.runDetails.metadata.invocationId="another-invocation";
+ const tampered=JSON.parse(good.toString());tampered.payload=bytes(metadataDoc).toString("base64");
+ test("tampered envelope",{provenance:bytes(tampered)},"MISMATCH","verifier_rejection",1);
+ test("re-signed metadata control",{provenance:envelope(metadataDoc,builder.privateKey)},"CONSISTENT","identities_match_under_external_trust_assumptions",0);
+ test("wrong artifact",{artifact:Buffer.from("changed bytes")},"MISMATCH","verifier_rejection",1);
+ test("valid signature stale commit",{provenance:envelope(staleDoc,builder.privateKey)},"MISMATCH","source_commit",0);
  const stale=alterReceipt(x=>x.policyDigest=sha("old policy"));
  test("valid signature stale acceptance policy",stale,"MISMATCH");
  test("tampered acceptance receipt",{receipt:stale.receipt},"INDETERMINATE");
- test("wrong expected signer",{trust:{...trust,signer:otherSigner}},"NOT_CONSISTENT");
+ test("wrong expected signer",{trust:{...trust,signer:otherSigner}},"MISMATCH","verifier_rejection",1);
  test("signed wrong ref",{provenance:alterDoc(x=>x.predicate.buildDefinition.externalParameters.ref="refs/heads/other")},"MISMATCH");
  test("shared authority key",{trust:{...trust,reviewerPEM:pem(builder)}},"MISMATCH");
  test("signed self acceptance",alterReceipt(x=>x.producer=x.reviewer),"MISMATCH");
