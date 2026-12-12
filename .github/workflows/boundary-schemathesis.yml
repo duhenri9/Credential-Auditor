@@ -1,0 +1,35 @@
+name: Scoped BoundaryShield comparison
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/boundaryshield/**'
+      - '.github/workflows/boundary-schemathesis.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@bfe8cc55a7890e3d6672eda6460ef37bfcc70755
+        with:
+          python-version: '3.13'
+      - name: Install pinned direct benchmark dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/boundary"
+          "$RUNNER_TEMP/boundary/bin/python" -m pip install 'schemathesis==4.35.3' 'fastapi==0.128.2'
+          mkdir -p artifacts
+          "$RUNNER_TEMP/boundary/bin/python" -m pip freeze > artifacts/dependencies.txt
+      - name: Compare actual status/schema checks and observed state
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/boundary/bin/python" benchmarks/boundaryshield/schemathesis_benchmark.py | tee artifacts/boundary-comparison.json
+      - name: Upload synthetic evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: boundary-comparison
+          path: artifacts/
+          if-no-files-found: error
