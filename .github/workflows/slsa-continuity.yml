@@ -1,0 +1,55 @@
+name: Scoped SLSA continuity benchmark
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/supplychainproof/**'
+      - '.github/workflows/slsa-continuity.yml'
+permissions:
+  contents: read
+jobs:
+  signed-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTELEMETRY: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: slsa-framework/verifier
+          ref: 0b5d89c21b7417d9c122896512ce43f81b01b561
+          path: upstream-verifier
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: upstream-verifier/go.mod
+          cache: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+      - name: Build pinned external verifier and key identity helper
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          test "$(git -C upstream-verifier rev-parse HEAD)" = "0b5d89c21b7417d9c122896512ce43f81b01b561"
+          cp benchmarks/supplychainproof/key-id.go.txt upstream-verifier/elite-six-key-id.go
+          cd upstream-verifier
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/slsa-verifier" main.go
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/slsa-key-id" elite-six-key-id.go
+          git rev-parse HEAD > ../artifacts/slsa-source-sha.txt
+          go version > ../artifacts/go-version.txt
+          sha256sum "$RUNNER_TEMP/slsa-verifier" > ../artifacts/verifier-sha256.txt
+      - name: Execute signed continuity and refusal controls
+        run: |
+          set -euo pipefail
+          node benchmarks/supplychainproof/signed-continuity.mjs "$RUNNER_TEMP/slsa-verifier" "$RUNNER_TEMP/slsa-key-id" upstream-verifier/pkg/slsa/testdata/plain/v1-build.intoto.json | tee artifacts/slsa-continuity.json
+      - name: Upload bounded evidence only
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: signed-slsa-continuity
+          path: artifacts/
+          if-no-files-found: error
