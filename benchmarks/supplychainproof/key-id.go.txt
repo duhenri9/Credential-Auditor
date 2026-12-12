@@ -1,0 +1,12 @@
+package main
+import (
+ "fmt"
+ "os"
+ "github.com/policylabs/signer/key"
+)
+func main() {
+ if len(os.Args)!=2 { os.Exit(2) }
+ pem,err:=os.ReadFile(os.Args[1]);if err!=nil {panic(err)}
+ pub,err:=key.NewParser().ParsePublicKey(pem);if err!=nil {panic(err)}
+ fmt.Printf("key::%s::%s",pub.Scheme,pub.ID())
+}
